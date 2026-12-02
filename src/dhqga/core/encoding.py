@@ -6,11 +6,16 @@ from typing import Sequence
 Bits = tuple[int, ...]
 
 
-def bits_to_int(bits: Sequence[int]) -> int:
-    value = 0
+def _check_bits(bits: Sequence[int]) -> None:
     for bit in bits:
         if bit not in (0, 1):
             raise ValueError(f"not a bit: {bit!r}")
+
+
+def bits_to_int(bits: Sequence[int]) -> int:
+    _check_bits(bits)
+    value = 0
+    for bit in bits:
         value = (value << 1) | int(bit)
     return value
 
@@ -21,6 +26,21 @@ def int_to_bits(value: int, num_bits: int) -> Bits:
     if not 0 <= value < 2**num_bits:
         raise ValueError(f"{value} does not fit in {num_bits} bits")
     return tuple((value >> shift) & 1 for shift in reversed(range(num_bits)))
+
+
+def gray_to_binary(gray: Sequence[int]) -> Bits:
+    _check_bits(gray)
+    binary = []
+    bit = 0
+    for gray_bit in gray:
+        bit ^= int(gray_bit)
+        binary.append(bit)
+    return tuple(binary)
+
+
+def binary_to_gray(binary: Sequence[int]) -> Bits:
+    _check_bits(binary)
+    return tuple(int(bit) ^ int(previous) for previous, bit in zip((0, *binary), binary))
 
 
 def split_bits(bits: Sequence[int], sizes: Sequence[int]) -> list[Bits]:
@@ -66,6 +86,7 @@ class RealVariable:
     num_bits: int
     lower: float
     upper: float
+    gray: bool = False
 
     def __post_init__(self) -> None:
         _check_num_bits(self.num_bits)
@@ -78,10 +99,12 @@ class RealVariable:
     def decode(self, bits: Sequence[int]) -> float:
         if len(bits) != self.num_bits:
             raise ValueError(f"expected {self.num_bits} bits, got {len(bits)}")
-        return decode_real(bits, self.lower, self.upper)
+        binary = gray_to_binary(bits) if self.gray else bits
+        return decode_real(binary, self.lower, self.upper)
 
     def encode(self, value: float) -> Bits:
-        return encode_real(value, self.num_bits, self.lower, self.upper)
+        binary = encode_real(value, self.num_bits, self.lower, self.upper)
+        return binary_to_gray(binary) if self.gray else binary
 
 
 @dataclass(frozen=True)
@@ -89,8 +112,10 @@ class RealVectorEncoding:
     variables: tuple[RealVariable, ...]
 
     @classmethod
-    def uniform(cls, num_variables: int, num_bits: int, lower: float, upper: float) -> RealVectorEncoding:
-        return cls(tuple(RealVariable(num_bits, lower, upper) for _ in range(num_variables)))
+    def uniform(
+        cls, num_variables: int, num_bits: int, lower: float, upper: float, gray: bool = False
+    ) -> RealVectorEncoding:
+        return cls(tuple(RealVariable(num_bits, lower, upper, gray) for _ in range(num_variables)))
 
     @property
     def num_bits(self) -> int:
